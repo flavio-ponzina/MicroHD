@@ -100,7 +100,7 @@ class HDClassifier(nn.Module):
     """
     Adds Gaussian noise to a tensor.
     """
-    def add_gaussian_noise(tensor, noise_level):
+    def add_gaussian_noise(self, tensor, noise_level):
         std_dev = noise_level ** 0.5
         noise = std_dev * torch.randn_like(tensor)
         noisy_tensor = tensor + noise

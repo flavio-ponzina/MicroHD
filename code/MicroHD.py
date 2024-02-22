@@ -278,7 +278,11 @@ for drop in drops:
         else:
             model = copy.deepcopy(BestModel)
         print("   >>> Testing model with D={}, L={}, and Q={}".format(AdmissibleDimensions[nextD_idx], AdmissibleLevels[nextL_idx], AdmissibleBitwidths[nextQ_idx]))
-        model = CreateClasses(train_ld, model, encoder, LR, device)
+        
+        #add noise!
+        # model = CreateClasses(train_ld, model, encoder, LR, device)
+        model = CreateClasses(train_ld, model, encoder, LR, device, 0.1)
+
         # TestAccuracy = Evaluate(test_ld, TestModel, TestEncoder, accuracy, device)
         # print("   >>> Retraining...")
         successful = False
