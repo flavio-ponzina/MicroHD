@@ -54,8 +54,11 @@ class HDClassifier(nn.Module):
     def forward(self, input: Tensor) -> Tensor:
         return functional.cosine_similarity(input, self.weight)
 
+
     @torch.no_grad()
-    def add(self, InHV: Tensor, target: Tensor, lr: float = 1.0) -> None:
+    def add(self, InHV: Tensor, target: Tensor, lr: float = 1.0, noise: float = 0.0) -> None:
+        if (noise > 0.0):
+            self.add_gaussian_noise(InHV, noise)
         self.weight.index_add_(0, target, InHV.float(), alpha=lr) #.float()
         if self.quantize:
             self.weight = Quantize(self.weight, self.bitwidth, self.device)
@@ -94,20 +97,14 @@ class HDClassifier(nn.Module):
     def print_weights(self):
         print(torch.min(self.weight), torch.max(self.weight))
     
-        """
-    Adds Gaussian noise to a tensor.
-
-
     """
-def add_gaussian_noise(tensor, noise_level=0.1):
-
-    std_dev = noise_level ** 0.5
-    noise = std_dev * torch.randn_like(tensor)
-    noisy_tensor = tensor + noise
-
-    return noisy_tensor
-
-
+    Adds Gaussian noise to a tensor.
+    """
+    def add_gaussian_noise(tensor, noise_level):
+        std_dev = noise_level ** 0.5
+        noise = std_dev * torch.randn_like(tensor)
+        noisy_tensor = tensor + noise
+        return noisy_tensor
 
 
 
@@ -127,7 +124,8 @@ def Quantize(vectors, bitwidth, device):
     return vectors    
 
 
-def CreateClasses(data, model, encode, lr, device):
+#create add noise param
+def CreateClasses(data, model, encode, lr, device, noise=0.0):
     with torch.no_grad():
         for samples, labels in tqdm(data, desc="Class creation"):
             # print(samples.shape, samples)
@@ -136,7 +134,7 @@ def CreateClasses(data, model, encode, lr, device):
             samples = samples.to(device)
             labels = labels.to(device)
             samples_hv = encode(samples)
-            model.add(samples_hv, labels, lr)
+            model.add(samples_hv, labels, lr, noise)
     return model
 
 
