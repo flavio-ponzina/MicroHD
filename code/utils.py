@@ -56,9 +56,7 @@ class HDClassifier(nn.Module):
 
 
     @torch.no_grad()
-    def add(self, InHV: Tensor, target: Tensor, lr: float = 1.0, noise: float = 0.0) -> None:
-        if (noise > 0.0):
-            self.add_gaussian_noise(InHV, noise)
+    def add(self, InHV: Tensor, target: Tensor, lr: float = 1.0) -> None:
         self.weight.index_add_(0, target, InHV.float(), alpha=lr) #.float()
         if self.quantize:
             self.weight = Quantize(self.weight, self.bitwidth, self.device)
@@ -100,10 +98,10 @@ class HDClassifier(nn.Module):
     """
     Adds Gaussian noise to a tensor.
     """
-    def add_gaussian_noise(self, tensor, noise_level):
+    def add_gaussian_noise(self, noise_level):
         std_dev = noise_level ** 0.5
-        noise = std_dev * torch.randn_like(tensor)
-        noisy_tensor = tensor + noise
+        noise = std_dev * torch.randn_like(self.weight)
+        noisy_tensor = self.weight + noise
         return noisy_tensor
 
 
@@ -125,7 +123,7 @@ def Quantize(vectors, bitwidth, device):
 
 
 #create add noise param
-def CreateClasses(data, model, encode, lr, device, noise=0.0):
+def CreateClasses(data, model, encode, lr, device):
     with torch.no_grad():
         for samples, labels in tqdm(data, desc="Class creation"):
             # print(samples.shape, samples)
@@ -134,7 +132,7 @@ def CreateClasses(data, model, encode, lr, device, noise=0.0):
             samples = samples.to(device)
             labels = labels.to(device)
             samples_hv = encode(samples)
-            model.add(samples_hv, labels, lr, noise)
+            model.add(samples_hv, labels, lr)
     return model
 
 
@@ -186,3 +184,64 @@ def compute_reqs(InFeat, C, L, D, Q):
 
 def compute_next_params_idx(Lidx, Didx, Qidx): # a binary search can be implemented instead of this linear search
     return Lidx-1, Didx-1, Qidx-1
+
+class binarySearch():
+    def __init__(self, l, d, b):
+        self.AdmissibleLevels = l
+        self.AdmissibleDimensions = d
+        self.AdmissibleBitWidths = b
+        self.stopL, self.stopD, self.stopQ = False, False, False
+        self.lowL, self.lowD, self.LowB = 0, 0, 0
+        self.highL, self.highD, self.highB = len(self.AdmissibleLevels)-1, len(self.AdmissibleDimensions)-1, len(self.AdmissibleBitWidths)-1
+        self.initIdx()
+
+
+    def initIdx(self):
+        self.currentL_idx = (self.highL + self.lowL) // 2
+        self.currentD_idx = (self.highD + self.lowD) // 2
+        self.currentQ_idx = (self.highB + self.lowB) // 2
+
+
+    def update_levelsIdx(self):
+        self.currentL_idx = (self.highL + self.lowL) // 2
+
+    def update_dimensionIdx(self):
+        self.currentD_idx = (self.highD + self.lowD) // 2
+
+    def update_bitwidthsIdx(self):
+        self.currentD_idx = (self.highD + self.lowD) // 2
+
+    #get value of nextIdx to test. This function eliminates the need to backtrack. 
+    def getNextIdx(self,  L_opt = False, D_opt = False, Q_opt = False):
+        if L_opt is True:
+            return self.currentL_idx - 1
+        elif D_opt is True:
+            return self.currentD_idx - 1 
+        elif Q_opt is True:
+            return self.currentQ_idx - 1
+
+    #optimization is successful
+    def goLeft(self,  L_opt = False, D_opt = False, Q_opt = False):
+        if L_opt is True:
+            self.highL = self.currentL_idx - 1
+            self.update_levelsIdx()
+        elif D_opt is True:
+            self.highD = self.currentD_idx - 1 
+            self.update_dimensionIdx()
+        elif Q_opt is True:
+            self.highB = self.currentQ_idx - 1
+            self.update_bitwidthsIdx()
+        
+    #optimization is UNsuccessful
+    def goRight(self,  L_opt = False, D_opt = False, Q_opt = False):
+        if L_opt is True:
+            self.lowL = self.currentL_idx + 1
+            self.update_levelsIdx()
+        elif D_opt is True:
+            self.lowD = self.currentD_idx + 1 
+            self.update_dimensionIdx()
+        elif Q_opt is True:
+            self.lowB = self.currentQ_idx + 1
+            self.update_bitwidthsIdx()
+
+#should have a check case for when binarysearch is fully done. 
