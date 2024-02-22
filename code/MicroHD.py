@@ -104,6 +104,8 @@ test_ld  = torch.utils.data.DataLoader(test_ds, batch_size=BATCH_SIZE, shuffle=F
 num_classes = len(train_ds.classes)
 # num_classes = len(train_ds.categories)
 #--------------------------------------------------------------------------------------------
+#BLOCK 1
+#initilize Encoder and model
 
 encoder = Encoder(dimensions=AdmissibleDimensions[-1], num_features=num_features, levels=AdmissibleLevels[-1], quantize=QUANTIZE, bitwidth=AdmissibleBitwidths[-1], device=device).to(device)
 model = HDClassifier(AdmissibleDimensions[-1], num_classes, quantize=QUANTIZE, bitwidth=AdmissibleBitwidths[-1], device=device).to(device)
@@ -113,6 +115,11 @@ model = CreateClasses(train_ld, model, encoder, LR, device)
 print("Baseline model training...")
 BaselineModel = None
 BaselineAccuracy = 0
+
+#---------------------------------------------------------------
+#BLOCK 2
+#come-up with Baseline Accuracy and Baseline Model
+
 for epoch in range(EPOCHS):
     model = Retrain(train_ld, model, encoder, epoch, LR, device)
     # model.print_weights()
@@ -124,6 +131,8 @@ for epoch in range(EPOCHS):
 print("Baseline Accuracy: ", BaselineAccuracy)
 
 
+
+#---------------------------------------------------------------
 
 
 
@@ -205,6 +214,7 @@ print("Baseline Accuracy: ", BaselineAccuracy)
 
 
 # THIS CODE IS FOR ID-LEVEL ENCODING OPTIMIZATION
+
 for drop in drops:
     print("\nOptimizing model for a {} accuracy threshold...".format(drop))
     currentL_idx = len(AdmissibleLevels)-1
@@ -217,14 +227,17 @@ for drop in drops:
     while( not (stopL and stopD and stopQ) ):
         PreOptModel = copy.deepcopy(BestModel)
         mem, mac = compute_reqs(num_features, num_classes, AdmissibleLevels[currentL_idx], AdmissibleDimensions[currentD_idx], AdmissibleBitwidths[currentQ_idx])
-        nextL_idx, nextD_idx, nextQ_idx = compute_next_params_idx(currentL_idx, currentD_idx, currentQ_idx)
+        nextL_idx, nextD_idx, nextQ_idx = compute_next_params_idx(currentL_idx, currentD_idx, currentQ_idx) #idx -- 
         memL, macL = compute_reqs(num_features, num_classes, AdmissibleLevels[nextL_idx],    AdmissibleDimensions[currentD_idx], AdmissibleBitwidths[currentQ_idx])
         memD, macD = compute_reqs(num_features, num_classes, AdmissibleLevels[currentL_idx], AdmissibleDimensions[nextD_idx],    AdmissibleBitwidths[currentQ_idx])
         memQ, macQ = compute_reqs(num_features, num_classes, AdmissibleLevels[currentL_idx], AdmissibleDimensions[currentD_idx], AdmissibleBitwidths[nextQ_idx])
         memL_red, macL_red = memL/mem, macL/mac
         memD_red, macD_red = memD/mem, macD/mac
         memQ_red, macQ_red = memQ/mem, macQ/mac
+        #not sure this is the best way of measuring improvement by summing them up. 
         L_red, D_red, Q_red = memL_red+macL_red, memD_red+macD_red, memQ_red+macQ_red
+
+
         if(stopL):
             L_red = np.Inf
         if(stopD):
@@ -232,26 +245,32 @@ for drop in drops:
         if(stopQ):
             Q_red = np.Inf
         L_opt, D_opt, Q_opt = False, False, False
+
+        #determine which hyperparameter is optimized. 
+        #logic might not be true...
+        #GREEDY ALGORITHM
         if(L_red < D_red):
             if(L_red < Q_red):
-                nextD_idx = currentD_idx
-                nextQ_idx = currentQ_idx
+                nextD_idx = currentD_idx #backtrack idx
+                nextQ_idx = currentQ_idx #backtrack idx
                 L_opt = True
             else:
-                nextL_idx = currentL_idx
-                nextD_idx = currentD_idx
+                nextL_idx = currentL_idx #backtrack idx
+                nextD_idx = currentD_idx #backtrack idx
                 Q_opt = True
         else:
             if(D_red < Q_red):
-                nextL_idx = currentL_idx
-                nextQ_idx = currentQ_idx
+                nextL_idx = currentL_idx #backtrack idx
+                nextQ_idx = currentQ_idx #backtrack idx
                 D_opt = True
             else:
-                nextL_idx = currentL_idx
-                nextD_idx = currentD_idx
+                nextL_idx = currentL_idx #backtrack idx
+                nextD_idx = currentD_idx #backtrack idx
                 Q_opt = True
 
+        #inputting tuned parameters. 
         encoder = Encoder(dimensions=AdmissibleDimensions[nextD_idx], num_features=num_features, levels=AdmissibleLevels[nextL_idx], quantize=QUANTIZE, bitwidth=AdmissibleBitwidths[nextQ_idx], device=device).to(device)
+        #if dimensions are changed?
         if(nextD_idx != currentD_idx):
             model = HDClassifier(AdmissibleDimensions[nextD_idx], num_classes, quantize=QUANTIZE, bitwidth=AdmissibleBitwidths[nextQ_idx], device=device).to(device)
         else:
@@ -261,20 +280,33 @@ for drop in drops:
         # TestAccuracy = Evaluate(test_ld, TestModel, TestEncoder, accuracy, device)
         # print("   >>> Retraining...")
         successful = False
+
+        #---------------------------------------------------------------
+        #BLOCK 4
+        # Evaluating whether model has satisfied accuracy drop limit
+
+        #ERROR????
+        #maybe instead, find best accuracy instead of just accepting under drop??
         for epoch in range(EPOCHS):
             model = Retrain(train_ld, model, encoder, epoch, LR, device)
             accuracy = Evaluate(test_ld, model, encoder, num_classes, device)
             if(BaselineAccuracy - accuracy < drop):
-                BestAccuracy = accuracy
+                BestAccuracy = accuracy #best accuracy is NOT tracked??
                 BestModel = copy.deepcopy(model)
                 successful = True
                 break
+
         currentL_idx = nextL_idx
         currentD_idx = nextD_idx
         currentQ_idx = nextQ_idx
+
+
+        #if Level is optimized, but not successful --> Backtrack idx
+        
         if(not successful):
-            if(L_opt):
-                stopL = True
+            #stop one of the parameters tuning
+            if(L_opt):  
+                stopL = True 
                 currentL_idx = currentL_idx + 1
             elif(D_opt):
                 stopD = True
@@ -284,6 +316,7 @@ for drop in drops:
                 currentQ_idx = currentQ_idx + 1
             BestModel =copy.deepcopy(PreOptModel)
         else:
+            #reached the end
             if(currentL_idx == 0):
                 stopL = True
             if(currentD_idx == 0):
