@@ -93,6 +93,21 @@ class HDClassifier(nn.Module):
 
     def print_weights(self):
         print(torch.min(self.weight), torch.max(self.weight))
+    
+        """
+    Adds Gaussian noise to a tensor.
+
+
+    """
+def add_gaussian_noise(tensor, noise_level=0.1):
+
+    std_dev = noise_level ** 0.5
+    noise = std_dev * torch.randn_like(tensor)
+    noisy_tensor = tensor + noise
+
+    return noisy_tensor
+
+
 
 
 

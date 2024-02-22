@@ -109,6 +109,8 @@ num_classes = len(train_ds.classes)
 
 encoder = Encoder(dimensions=AdmissibleDimensions[-1], num_features=num_features, levels=AdmissibleLevels[-1], quantize=QUANTIZE, bitwidth=AdmissibleBitwidths[-1], device=device).to(device)
 model = HDClassifier(AdmissibleDimensions[-1], num_classes, quantize=QUANTIZE, bitwidth=AdmissibleBitwidths[-1], device=device).to(device)
+
+#change to "add noise"
 model = CreateClasses(train_ld, model, encoder, LR, device)
 # model.print_weights()
 # accuracy = Evaluate(test_ld, model, encoder, num_classes, device)
