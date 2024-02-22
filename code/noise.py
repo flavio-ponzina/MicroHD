@@ -5,6 +5,7 @@ import copy
 import argparse as ap
 
 import numpy as np
+import matplotlib.pyplot as plt
 import torch
 from torch.utils.data import Dataset
 import torch.nn as nn
@@ -108,7 +109,6 @@ num_classes = len(train_ds.classes)
 encoder = Encoder(dimensions=AdmissibleDimensions[-1], num_features=num_features, levels=AdmissibleLevels[-1], quantize=QUANTIZE, bitwidth=AdmissibleBitwidths[-1], device=device).to(device)
 model = HDClassifier(AdmissibleDimensions[-1], num_classes, quantize=QUANTIZE, bitwidth=AdmissibleBitwidths[-1], device=device).to(device)
 
-#change to "add noise"
 model = CreateClasses(train_ld, model, encoder, LR, device)
 
 # model.print_weights()
@@ -117,13 +117,22 @@ print("Baseline model training...")
 BaselineModel = None
 BaselineAccuracy = 0
 
+noises = [0.0, 0.05, 0.1, 0.2]
+accuracies = []
+plt.figure()
 
-for epoch in range(EPOCHS):
-    model = Retrain(train_ld, model, encoder, epoch, LR, device)
-    # model.print_weights()
-    accuracy = Evaluate(test_ld, model, encoder, num_classes, device)
-    if accuracy > BaselineAccuracy:
-        BaselineAccuracy = accuracy
-        BaselineModel = copy.deepcopy(model)
+for noise in noises:
+    model.add_gaussian_noise(noise_level=noise)
+    for epoch in range(EPOCHS):
+        model = Retrain(train_ld, model, encoder, epoch, LR, device)
+        # model.print_weights()
+        accuracy = Evaluate(test_ld, model, encoder, num_classes, device)
+        accuracies.append(accuracy)
+        if accuracy > BaselineAccuracy:
+            BaselineAccuracy = accuracy
+            BaselineModel = copy.deepcopy(model)
+    
+plt.plot(noises, accuracies, marker='o')  # 'o' creates circular markers at each data point
+
 
 print("Baseline Accuracy: ", BaselineAccuracy)
