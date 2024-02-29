@@ -3,6 +3,7 @@ import os
 import math
 import copy
 import argparse as ap
+import csv
 
 import numpy as np
 import matplotlib.pyplot as plt
@@ -106,33 +107,64 @@ num_classes = len(train_ds.classes)
 
 
 
-encoder = Encoder(dimensions=AdmissibleDimensions[-1], num_features=num_features, levels=AdmissibleLevels[-1], quantize=QUANTIZE, bitwidth=AdmissibleBitwidths[-1], device=device).to(device)
-model = HDClassifier(AdmissibleDimensions[-1], num_classes, quantize=QUANTIZE, bitwidth=AdmissibleBitwidths[-1], device=device).to(device)
 
-model = CreateClasses(train_ld, model, encoder, LR, device)
 
 # model.print_weights()
 # accuracy = Evaluate(test_ld, model, encoder, num_classes, device)
 print("Baseline model training...")
+
+
+noises = [0.0, 0.05, 0.1, 0.2, 0.5]
+accuracies = []
+data = {}
+
+
+encoder = Encoder(dimensions=AdmissibleDimensions[-1], num_features=num_features, levels=AdmissibleLevels[-1], quantize=QUANTIZE, bitwidth=AdmissibleBitwidths[-1], device=device).to(device)
+model = HDClassifier(AdmissibleDimensions[-1], num_classes, quantize=QUANTIZE, bitwidth=AdmissibleBitwidths[-1], device=device).to(device)
+model = CreateClasses(train_ld, model, encoder, LR, device)
+
+print("Baseline model training...")
 BaselineModel = None
 BaselineAccuracy = 0
+for epoch in range(EPOCHS):
+    model = Retrain(train_ld, model, encoder, epoch, LR, device)
+    # model.print_weights()
+    accuracy = Evaluate(test_ld, model, encoder, num_classes, device)
+    if accuracy > BaselineAccuracy:
+        BaselineAccuracy = accuracy
+        BaselineModel = copy.deepcopy(model)
 
-noises = [0.0, 0.05, 0.1, 0.2]
-accuracies = []
-plt.figure()
-
+#Baseline Model is trained. 
 for noise in noises:
-    model.add_gaussian_noise(noise_level=noise)
-    for epoch in range(EPOCHS):
-        model = Retrain(train_ld, model, encoder, epoch, LR, device)
-        # model.print_weights()
-        accuracy = Evaluate(test_ld, model, encoder, num_classes, device)
+    if (BaselineModel is not None):
+        newModel = BaselineModel
+        newModel.add_gaussian_noise(noise)
+        accuracy = Evaluate(test_ld, newModel, encoder, num_classes, device)
         accuracies.append(accuracy)
-        if accuracy > BaselineAccuracy:
-            BaselineAccuracy = accuracy
-            BaselineModel = copy.deepcopy(model)
-    
-plt.plot(noises, accuracies, marker='o')  # 'o' creates circular markers at each data point
+        data[noise] = accuracy
+
+print(noises)
+print(accuracies)
+
+# field names
+print("writing data...")
+fields = ['noise', 'accuracy']
+ 
+# name of csv file
+filename = "noises.csv"
+data_rows = [{'noise': noise, 'accuracy': acc} for noise, acc in data.items()]
+# writing to csv file
+with open(filename, 'w') as csvfile:
+    # creating a csv dict writer object
+    writer = csv.DictWriter(csvfile, fieldnames=fields)
+ 
+    # writing headers (field names)
+    writer.writeheader()
+ 
+    # writing data rows
+    writer.writerows(data_rows)
+
+while (True):
+    noise_level = input("Noise level: ")
 
 
-print("Baseline Accuracy: ", BaselineAccuracy)

@@ -9,6 +9,9 @@ from torchhd import embeddings
 import torchhd.functional as functional
 import torchmetrics
 
+from skimage.util import random_noise
+
+
 class Encoder(nn.Module):
     def __init__(self, dimensions, num_features, levels, quantize=False, bitwidth=16, device='cpu'):
         super(Encoder, self).__init__()
@@ -97,12 +100,12 @@ class HDClassifier(nn.Module):
     
     """
     Adds Gaussian noise to a tensor.
+    Problem: did not satisfy expection of accuracy. 
     """
-    def add_gaussian_noise(self, noise_level):
-        std_dev = noise_level ** 0.5
+    def add_gaussian_noise(self, std_dev):
+        std_dev *= 100
         noise = std_dev * torch.randn_like(self.weight)
-        noisy_tensor = self.weight + noise
-        return noisy_tensor
+        self.weight = self.weight + noise
 
 
 
