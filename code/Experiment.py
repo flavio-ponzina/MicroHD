@@ -37,6 +37,10 @@ class Noise:
         self.mean_0s, self.std_0s = (5e3 + 50e3) / 2, (50e3 - 5e3) / (2 * 2.576)
 
 
+    #Using Ohms law for calculation of current. 
+    #Using Resistance (Ohm), instead of Conductance. R = 1/C
+    #The exp(log-normal) = normal distribution
+    #Resistance is distributed normally and is the raw value for the ReRam data
     def get_resistances(self, binary_tensor):
         # Calculate the total number of elements
         total_elements = binary_tensor.numel()
