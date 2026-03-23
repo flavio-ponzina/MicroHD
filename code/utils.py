@@ -9,28 +9,41 @@ from torchhd import embeddings
 import torchhd.functional as functional
 import torchmetrics
 
-class Encoder(nn.Module):
+
+class IDLevEncoder(nn.Module):
     def __init__(self, dimensions, num_features, levels, quantize=False, bitwidth=16, device='cpu'):
-        super(Encoder, self).__init__()
+        super(IDLevEncoder, self).__init__()
         self.flatten = torch.nn.Flatten()
         self.bitwidth = bitwidth
         self.quantize = quantize
         self.device = device
 
-        # self.embed = embeddings.Projection(num_features, dimensions)#.weight.to(device)
-        # self.embed = embeddings.Sinusoid(num_features, dimensions)
-        # with torch.no_grad():
-        #     self.embed.weight = torch.nn.Parameter(Quantize(self.embed.weight, self.bitwidth, self.device).to(torch.float64).to(device))
         self.base_vectors = embeddings.Random(num_features, dimensions).weight 
         self.levels = embeddings.Level(levels, dimensions)
 
     def forward(self, x):
         x = self.flatten(x)
-
-        # sample_hv = self.embed(x.float()) # for id-level
-        # sample_hv = self.embed(x.double()) # for random projection
         sample_hv = torchhd.bind(self.base_vectors, self.levels(x))
         sample_hv = torchhd.multiset(sample_hv)
+        if self.quantize:
+            sample_hv = Quantize(sample_hv, self.bitwidth, self.device)
+        return sample_hv
+
+class ProjEncoder(nn.Module):
+    def __init__(self, dimensions, num_features, quantize=False, bitwidth=16, device='cpu'):
+        super(ProjEncoder, self).__init__()
+        self.flatten = torch.nn.Flatten()
+        self.bitwidth = bitwidth
+        self.quantize = quantize
+        self.device = device
+
+        self.embed = embeddings.Sinusoid(num_features, dimensions)
+        with torch.no_grad():
+            self.embed.weight = torch.nn.Parameter(Quantize(self.embed.weight, self.bitwidth, self.device).to(torch.float64).to(device))
+
+    def forward(self, x):
+        x = self.flatten(x)
+        sample_hv = self.embed(x.double()) # for random projection
         if self.quantize:
             sample_hv = Quantize(sample_hv, self.bitwidth, self.device)
         return sample_hv
@@ -149,6 +162,7 @@ def Evaluate(data, model, encode, num_classes, device):
         print(f"Testing accuracy of {(accuracy.compute().item() * 100):.3f}%")
     return accuracy.compute().item()
 
+
 def compute_reqs_proj(InFeat, C, D, Q):
     projection_matrix = InFeat * D * Q
     generated_input_size = D * Q       #this is instead a multi-bit value
@@ -158,6 +172,7 @@ def compute_reqs_proj(InFeat, C, D, Q):
     mem_size = projection_matrix + generated_input_size + class_vectors_size
     bit_ops  = encoding_bitops + class_generation_bitops
     return mem_size, bit_ops 
+    
 
 def compute_reqs(InFeat, C, L, D, Q):
     base_vectors_size    = InFeat * D  #assume one bit per dimension
@@ -173,3 +188,9 @@ def compute_reqs(InFeat, C, L, D, Q):
 
 def compute_next_params_idx(Lidx, Didx, Qidx): # a binary search can be implemented instead of this linear search
     return Lidx-1, Didx-1, Qidx-1
+
+
+def compute_binary_next_idx(low_idx, current_idx):
+    if(low_idx >= current_idx):
+        return current_idx
+    return (low_idx + current_idx) // 2

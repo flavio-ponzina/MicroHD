@@ -21,14 +21,16 @@ from utils import *
 
 
 parser = ap.ArgumentParser()
-parser.add_argument('--dataset', type=str, required=True)
-parser.add_argument('--epochs', type=int, required=True)
-parser.add_argument('--batch', type=int, required=True)
+parser.add_argument('--dataset', type=str, default="mnist")
+parser.add_argument('--epochs', type=int, default=2)
+parser.add_argument('--train-batch', type=int, default=100)
+parser.add_argument('--test-batch', type=int, default=500)
 args = parser.parse_args()
 
 DATASET=args.dataset
 EPOCHS=args.epochs
-BATCH_SIZE=args.batch
+TRAIN_BATCH_SIZE=args.train_batch
+TEST_BATCH_SIZE=args.test_batch
 LR = 5
 QUANTIZE = True
 
@@ -99,17 +101,16 @@ elif DATASET == 'pamap':
     test_ds.data = test_ds.data[:found]
     test_ds.targets = test_ds.targets[:found]
     num_features = 53
-train_ld = torch.utils.data.DataLoader(train_ds, batch_size=BATCH_SIZE, shuffle=True)
-test_ld  = torch.utils.data.DataLoader(test_ds, batch_size=BATCH_SIZE, shuffle=False)
+train_ld = torch.utils.data.DataLoader(train_ds, batch_size=TRAIN_BATCH_SIZE, shuffle=True)
+test_ld  = torch.utils.data.DataLoader(test_ds, batch_size=TEST_BATCH_SIZE, shuffle=False)
 num_classes = len(train_ds.classes)
 # num_classes = len(train_ds.categories)
 #--------------------------------------------------------------------------------------------
 
-encoder = Encoder(dimensions=AdmissibleDimensions[-1], num_features=num_features, levels=AdmissibleLevels[-1], quantize=QUANTIZE, bitwidth=AdmissibleBitwidths[-1], device=device).to(device)
+encoder = IDLevEncoder(dimensions=AdmissibleDimensions[-1], num_features=num_features, levels=AdmissibleLevels[-1], quantize=QUANTIZE, bitwidth=AdmissibleBitwidths[-1], device=device).to(device)
 model = HDClassifier(AdmissibleDimensions[-1], num_classes, quantize=QUANTIZE, bitwidth=AdmissibleBitwidths[-1], device=device).to(device)
 model = CreateClasses(train_ld, model, encoder, LR, device)
-# model.print_weights()
-# accuracy = Evaluate(test_ld, model, encoder, num_classes, device)
+
 print("Baseline model training...")
 BaselineModel = None
 BaselineAccuracy = 0
@@ -120,89 +121,7 @@ for epoch in range(EPOCHS):
     if accuracy > BaselineAccuracy:
         BaselineAccuracy = accuracy
         BaselineModel = copy.deepcopy(model)
-
 print("Baseline Accuracy: ", BaselineAccuracy)
-
-
-
-
-
-# THIS CODE IS FOR PROJECTION ENCODING OPTIMIZATION
-# for drop in drops:
-#     print("\nOptimizing model for a {} accuracy threshold...".format(drop))
-#     currentD_idx = len(AdmissibleDimensions)-1
-#     currentQ_idx = len(AdmissibleBitwidths)-1
-#     stopD, stopQ = False, False
-#     BestModel = copy.deepcopy(BaselineModel)
-#     InitialMEM, InitialMAC = compute_reqs_proj(num_features, num_classes, AdmissibleDimensions[currentD_idx], AdmissibleBitwidths[currentQ_idx])
-
-#     while( not (stopD and stopQ) ):
-#         PreOptModel = copy.deepcopy(BestModel)
-#         mem, mac = compute_reqs_proj(num_features, num_classes, AdmissibleDimensions[currentD_idx], AdmissibleBitwidths[currentQ_idx])
-#         _, nextD_idx, nextQ_idx = compute_next_params_idx(0, currentD_idx, currentQ_idx)
-#         memD, macD = compute_reqs_proj(num_features, num_classes, AdmissibleDimensions[nextD_idx],    AdmissibleBitwidths[currentQ_idx])
-#         memQ, macQ = compute_reqs_proj(num_features, num_classes, AdmissibleDimensions[currentD_idx], AdmissibleBitwidths[nextQ_idx])
-#         memD_red, macD_red = memD/mem, macD/mac
-#         memQ_red, macQ_red = memQ/mem, macQ/mac
-#         D_red, Q_red = memD_red+macD_red, memQ_red+macQ_red
-#         if(stopD):
-#             D_red = np.Inf
-#         if(stopQ):
-#             Q_red = np.Inf
-#         D_opt, Q_opt = False, False
-#         if(D_red < Q_red):
-#             nextQ_idx = currentQ_idx
-#             D_opt = True
-#         else:
-#             nextD_idx = currentD_idx
-#             Q_opt = True
-
-#         encoder = Encoder(dimensions=AdmissibleDimensions[nextD_idx], num_features=num_features, levels=AdmissibleLevels[0], quantize=QUANTIZE, bitwidth=AdmissibleBitwidths[nextQ_idx], device=device).to(device)
-#         if(nextD_idx != currentD_idx):
-#             model = HDClassifier(AdmissibleDimensions[nextD_idx], num_classes, quantize=QUANTIZE, bitwidth=AdmissibleBitwidths[nextQ_idx], device=device).to(device)
-#         else:
-#             model = copy.deepcopy(BestModel)
-#         # print("   >>> Testing model with D={}, L={}, and Q={}".format(AdmissibleDimensions[nextD_idx], AdmissibleLevels[nextL_idx], AdmissibleBitwidths[nextQ_idx]))
-#         model = CreateClasses(train_ld, model, encoder, LR, device)
-#         # TestAccuracy = Evaluate(test_ld, TestModel, TestEncoder, accuracy, device)
-#         # print("   >>> Retraining...")
-#         successful = False
-#         for epoch in range(EPOCHS):
-#             model = Retrain(train_ld, model, encoder, epoch, LR, device)
-#             accuracy = Evaluate(test_ld, model, encoder, num_classes, device)
-#             if(BaselineAccuracy - accuracy < drop):
-#                 BestAccuracy = accuracy
-#                 BestModel = copy.deepcopy(model)
-#                 successful = True
-#                 break
-#         currentD_idx = nextD_idx
-#         currentQ_idx = nextQ_idx
-#         if(not successful):
-#             if(D_opt):
-#                 stopD = True
-#                 currentD_idx = currentD_idx + 1
-#             else:
-#                 stopQ = True
-#                 currentQ_idx = currentQ_idx + 1
-#             BestModel =copy.deepcopy(PreOptModel)
-#         else:
-#             if(currentD_idx == 0):
-#                 stopD = True
-#             if(currentQ_idx == 0):
-#                 stopQ = True
-
-#     BestMEM, BestMAC = compute_reqs_proj(num_features, num_classes, AdmissibleDimensions[currentD_idx], AdmissibleBitwidths[currentQ_idx])
-
-#     print("\nOptimization Results - Drop = {}", drop)
-#     print(" >>> Dimensionality = {}".format(AdmissibleDimensions[currentD_idx]))
-#     print(" >>> Quantization   = {}".format(AdmissibleBitwidths[currentQ_idx]))
-#     print(" >>> Base Accuracy  = {}".format(BaselineAccuracy))
-#     print(" >>> New Accuracy   = {}".format(BestAccuracy))
-#     print(" >>> MEM results    = {} --> {} ({}%)".format(InitialMEM, BestMEM, (BestMEM/InitialMEM)*100))
-#     print(" >>> MAC results    = {} --> {} ({}%)".format(InitialMAC, BestMAC, (BestMAC/InitialMAC)*100))
-
-
-
 
 # THIS CODE IS FOR ID-LEVEL ENCODING OPTIMIZATION
 for drop in drops:
@@ -210,27 +129,47 @@ for drop in drops:
     currentL_idx = len(AdmissibleLevels)-1
     currentD_idx = len(AdmissibleDimensions)-1
     currentQ_idx = len(AdmissibleBitwidths)-1
+
+    lowL_idx = 0
+    lowD_idx = 0
+    lowQ_idx = 0
+
     stopL, stopD, stopQ = False, False, False
     BestModel = copy.deepcopy(BaselineModel)
+    BestAccuracy = BaselineAccuracy
     InitialMEM, InitialMAC = compute_reqs(num_features, num_classes, AdmissibleLevels[currentL_idx], AdmissibleDimensions[currentD_idx], AdmissibleBitwidths[currentQ_idx])
 
     while( not (stopL and stopD and stopQ) ):
         PreOptModel = copy.deepcopy(BestModel)
         mem, mac = compute_reqs(num_features, num_classes, AdmissibleLevels[currentL_idx], AdmissibleDimensions[currentD_idx], AdmissibleBitwidths[currentQ_idx])
-        nextL_idx, nextD_idx, nextQ_idx = compute_next_params_idx(currentL_idx, currentD_idx, currentQ_idx)
+
+        nextL_idx = compute_binary_next_idx(lowL_idx, currentL_idx)
+        nextD_idx = compute_binary_next_idx(lowD_idx, currentD_idx)
+        nextQ_idx = compute_binary_next_idx(lowQ_idx, currentQ_idx)
+
+        if(lowL_idx >= currentL_idx):
+            stopL = True
+        if(lowD_idx >= currentD_idx):
+            stopD = True
+        if(lowQ_idx >= currentQ_idx):
+            stopQ = True
+
         memL, macL = compute_reqs(num_features, num_classes, AdmissibleLevels[nextL_idx],    AdmissibleDimensions[currentD_idx], AdmissibleBitwidths[currentQ_idx])
         memD, macD = compute_reqs(num_features, num_classes, AdmissibleLevels[currentL_idx], AdmissibleDimensions[nextD_idx],    AdmissibleBitwidths[currentQ_idx])
         memQ, macQ = compute_reqs(num_features, num_classes, AdmissibleLevels[currentL_idx], AdmissibleDimensions[currentD_idx], AdmissibleBitwidths[nextQ_idx])
+
         memL_red, macL_red = memL/mem, macL/mac
         memD_red, macD_red = memD/mem, macD/mac
         memQ_red, macQ_red = memQ/mem, macQ/mac
         L_red, D_red, Q_red = memL_red+macL_red, memD_red+macD_red, memQ_red+macQ_red
-        if(stopL):
+
+        if(stopL or nextL_idx == currentL_idx):
             L_red = np.Inf
-        if(stopD):
+        if(stopD or nextD_idx == currentD_idx):
             D_red = np.Inf
-        if(stopQ):
+        if(stopQ or nextQ_idx == currentQ_idx):
             Q_red = np.Inf
+
         L_opt, D_opt, Q_opt = False, False, False
         if(L_red < D_red):
             if(L_red < Q_red):
@@ -251,15 +190,15 @@ for drop in drops:
                 nextD_idx = currentD_idx
                 Q_opt = True
 
-        encoder = Encoder(dimensions=AdmissibleDimensions[nextD_idx], num_features=num_features, levels=AdmissibleLevels[nextL_idx], quantize=QUANTIZE, bitwidth=AdmissibleBitwidths[nextQ_idx], device=device).to(device)
-        if(nextD_idx != currentD_idx):
+        encoder = IDLevEncoder(dimensions=AdmissibleDimensions[nextD_idx], num_features=num_features, levels=AdmissibleLevels[nextL_idx], quantize=QUANTIZE, bitwidth=AdmissibleBitwidths[nextQ_idx], device=device).to(device)
+        if(nextD_idx != currentD_idx or nextQ_idx != currentQ_idx):
             model = HDClassifier(AdmissibleDimensions[nextD_idx], num_classes, quantize=QUANTIZE, bitwidth=AdmissibleBitwidths[nextQ_idx], device=device).to(device)
         else:
             model = copy.deepcopy(BestModel)
+
         print("   >>> Testing model with D={}, L={}, and Q={}".format(AdmissibleDimensions[nextD_idx], AdmissibleLevels[nextL_idx], AdmissibleBitwidths[nextQ_idx]))
         model = CreateClasses(train_ld, model, encoder, LR, device)
-        # TestAccuracy = Evaluate(test_ld, TestModel, TestEncoder, accuracy, device)
-        # print("   >>> Retraining...")
+
         successful = False
         for epoch in range(EPOCHS):
             model = Retrain(train_ld, model, encoder, epoch, LR, device)
@@ -269,31 +208,36 @@ for drop in drops:
                 BestModel = copy.deepcopy(model)
                 successful = True
                 break
-        currentL_idx = nextL_idx
-        currentD_idx = nextD_idx
-        currentQ_idx = nextQ_idx
-        if(not successful):
-            if(L_opt):
-                stopL = True
-                currentL_idx = currentL_idx + 1
-            elif(D_opt):
-                stopD = True
-                currentD_idx = currentD_idx + 1
+
+        if(L_opt):
+            if(successful):
+                currentL_idx = nextL_idx
             else:
-                stopQ = True
-                currentQ_idx = currentQ_idx + 1
-            BestModel =copy.deepcopy(PreOptModel)
+                lowL_idx = nextL_idx + 1
+        elif(D_opt):
+            if(successful):
+                currentD_idx = nextD_idx
+            else:
+                lowD_idx = nextD_idx + 1
         else:
-            if(currentL_idx == 0):
-                stopL = True
-            if(currentD_idx == 0):
-                stopD = True
-            if(currentQ_idx == 0):
-                stopQ = True
+            if(successful):
+                currentQ_idx = nextQ_idx
+            else:
+                lowQ_idx = nextQ_idx + 1
+
+        if(not successful):
+            BestModel = copy.deepcopy(PreOptModel)
+
+        if(lowL_idx >= currentL_idx):
+            stopL = True
+        if(lowD_idx >= currentD_idx):
+            stopD = True
+        if(lowQ_idx >= currentQ_idx):
+            stopQ = True
 
     BestMEM, BestMAC = compute_reqs(num_features, num_classes, AdmissibleLevels[currentL_idx], AdmissibleDimensions[currentD_idx], AdmissibleBitwidths[currentQ_idx])
 
-    print("\nOptimization Results - Drop = {}", drop)
+    print("\nOptimization Results - Drop = {}".format(drop))
     print(" >>> Dimensionality = {}".format(AdmissibleDimensions[currentD_idx]))
     print(" >>> Levels         = {}".format(AdmissibleLevels[currentL_idx]))
     print(" >>> Quantization   = {}".format(AdmissibleBitwidths[currentQ_idx]))
